@@ -1,5 +1,5 @@
 /* кэш приложения: работает и без интернета; новая версия подхватывается при следующем открытии */
-const V="pqc-e2b614a9cd";
+const V="pqc-b1f2341a97";
 const SHELL=["./","index.html","manifest.webmanifest","lib/pdf.min.js","lib/pdf.worker.min.js","icon-192.png","icon-512.png","apple-touch-icon.png"];
 self.addEventListener("install",e=>{ e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())); });
 self.addEventListener("activate",e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });

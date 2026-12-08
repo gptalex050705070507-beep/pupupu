@@ -1839,7 +1839,8 @@ async function origOfficial(ap,d){ const off=ORIG[ap][0], today=localDay(Date.no
   case "svo": { const st=isoOf(d)+"T00:00:00%2B03:00", en=isoOf(dayAddA(d,1))+"T23:59:00%2B03:00"; return pSVO(await fbText(`https://www.svo.aero/bitrix/timetable/?direction=departure&dateStart=${st}&dateEnd=${en}&perPage=9999&page=0&locale=ru`,60000)); }
   case "kuf": return pCards(fbDoc(await fbText(`https://ar-kuf.ru/board/?type=dep&date=${dw(d)}`)),4,d,"ar-kuf.ru");
   case "ura": return pCards(fbDoc(await fbText(`https://ura.aero/board/?type=dep&date=${dw(d)}`)),5,d,"ura.aero");
-  case "ufa": return pUFA(fbDoc(await fbText("https://airportufa.ru/scoreboard/")),today);
+  case "ufa": { const p2=n=>String(n).padStart(2,"0"); /* без даты сайт показывает только местное «сегодня» — после полуночи ночные рейсы уходят во «вчера» */
+   return pUFA(fbDoc(await fbText(`https://airportufa.ru/scoreboard/?filter_date=${p2(d[2])}.${p2(d[1])}.${d[0]}`)),d); }
   case "ikt": return pIKT(fbDoc(await fbText("https://iktport.ru/ru/")),today);
   case "oms": { let h=await fbText("https://aeroomsk.ru/"); const m=h.match(/http-equiv=["']?refresh["']?[^>]*url=([^"'>\s]+)/i); if(m&&h.length<2000) h=await fbText(new URL(m[1],"https://aeroomsk.ru/").toString()); return pOMS(fbDoc(h),today); }
   case "khv": return pKHV(fbDoc(await fbText("https://khv.aero/online/",60000)));

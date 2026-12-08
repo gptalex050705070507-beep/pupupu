@@ -107,6 +107,8 @@ body.nodata .fbar,body.nodata .shell,body.nodata .dock{display:none!important}
 .tab .tpl{font-style:normal;font-weight:700;color:var(--acc)}
 .tab .tpl:empty,.tab .tfs:empty{display:none}
 .tab .tfs{font-style:normal;color:var(--green);font-weight:600}
+.tab .tfs[data-lv=y]{color:#ca8a04}.tab .tfs[data-lv=r]{color:var(--red)}.tab .tfs[data-lv=b]{color:var(--acc)}
+.tab.on .tfs[data-lv=y]{color:#facc15}.tab.on .tfs[data-lv=r]{color:#ff6b6f}.tab.on .tfs[data-lv=b]{color:#7aa7ff}
 .tab.on{background:var(--tabOn);color:color-mix(in srgb,var(--tabOnTx) 70%,transparent)}
 .tab.on b,.tab.on .tpl,.tab.on.done em,.tab.on .tfs{color:var(--tabOnTx)}
 .tab.on em{color:color-mix(in srgb,var(--tabOnTx) 60%,transparent)}
@@ -193,6 +195,11 @@ main{padding:0 12px}
 .fs.air{background:var(--accT);color:var(--acc)}.fs.air i{background:var(--acc);animation:pulse 1.6s ease-in-out infinite}
 .fs.late{background:var(--orangeT);color:var(--orange)}.fs.late i{background:var(--orange)}
 .fs.bad{background:var(--redT);color:var(--red)}.fs.bad i{background:var(--red)}
+/* задержка 45 мин–1:30 — жёлтый; ещё не вылетел — синий; в воздухе — зелёный с пульсом */
+.fs.dly{background:rgba(234,179,8,.16);color:#a16207}.fs.dly i{background:#eab308}
+:root[data-skin=""] .fs.dly,:root[data-skin=night] .fs.dly,:root:not([data-skin]) .fs.dly{color:#facc15}
+.fs.wait2{background:var(--accT);color:var(--acc)}.fs.wait2 i{background:var(--acc)}
+.fs.air{background:var(--greenT);color:var(--green)}.fs.air i{background:var(--green)}
 .fs.busy i{animation:pulse 1s ease-in-out infinite}
 /* колонки: квадрат · ваучер · (№) · Mr имя · рейс/время/откуда-куда/P.up/тип */
 .pgr,.px{display:grid;grid-template-columns:var(--cols);column-gap:8px;align-items:center}
@@ -1646,6 +1653,13 @@ async function frCheck(force){
  FRBUSY=false; LS.set("pqc-fr24-st",FST); LS.set("pqc-fr24",FR); frUI(); renderSrc();
 }
 function frDelta(ms,T){ if(!ms||!T) return ""; const d=Math.round((ms-T)/60000), a=Math.abs(d); if(a<=10) return " · вовремя"; const s=a>=60?Math.floor(a/60)+" ч"+(a%60?" "+a%60+" мин":""):a+" мин"; return d>0?" · опоздание "+s:" · раньше на "+s; }
+/* цвет рейса по задержке (просьба Алексея): 45 мин–1:30 — жёлтый, больше 1:30 — красный, ещё не вылетел — синий */
+function flLv(sh,x,o){ if(!o) return ""; const T=schedMs(sh,x.t), arr=sh.kind!=="DEP";
+ if(["cnx","div"].includes(o.st)) return "r";
+ const t=arr?(o.ld||o.eta):(o.tk||o.etd), d=T&&t?t-T:0;
+ if(d>90*60e3) return "r"; if(d>=45*60e3||(o.st==="est"&&o.dnt)) return "y";
+ if(arr&&(o.st==="est"||o.st==="gnd_orig")) return "b"; return ""; }
+function frTabLv(sh){ for(const x of sheetFlights(sh)){ const o=stBest(sh,x); if(!o) continue; const ph=sh.kind!=="DEP"?flPhase(sh,x,o):null; if(ph) return ""; return flLv(sh,x,o); } return ""; }
 function frView(sh,x){
  const o=stBest(sh,x), T=schedMs(sh,x.t), arr=sh.kind!=="DEP", now=Date.now(), ph=arr?flPhase(sh,x,o):null;
  if(ph&&ph.p!=="pass"){ const lt=ph.land?" · сел в "+vnTime(ph.land):""; return ph.p==="done"?{t:"Завершён"+lt,c:"",at:o?vnTime(o.at):"",src:""}:{t:"Гости выходят · с "+vnTime(ph.ex.t)+lt,c:"ok",at:"",src:ph.ex.by==="я"?"отметок гостей":"группы ("+ph.ex.by+")"}; }
@@ -1664,7 +1678,8 @@ function frView(sh,x){
  else if(o.st==="est"&&o.unk){ t=(arr?"По табло прилёт ~"+vnTime(o.eta)+dl(o.eta):"По табло вылет ~"+vnTime(o.etd)+dl(o.etd)); c="wait"; }
  else if(o.st==="est"){ t=arr?"Ещё не вылетел"+(o.etd&&o.src==="brd"?" (вылет ≈ "+vnTime(o.etd)+")":"")+(o.eta?" · прилёт ~"+vnTime(o.eta)+dl(o.eta):""):"Ещё не вылетел"+(o.etd?" · вылет ~"+vnTime(o.etd)+dl(o.etd):""); c="wait"; }
  else { const only=frOn().every(k=>k==="adsb"); t=T&&now>T+20*60e3?(only?"Сети ADS-B не видят рейс — проверь вручную":"Источники не видят рейс — проверь вручную"):(only?"Пока не вижу в воздухе":"Ещё не вылетел"); c="wait"; }
- if(late) c="late";
+ /* цвет — по задержке: жёлтый 45 мин–1:30, красный больше 1:30, синий — ещё не вылетел; опоздание меньше 45 мин не красим */
+ { const lv=ph?"":flLv(sh,x,o); if(lv) c=lv==="r"?"bad":lv==="y"?"dly":"wait2"; else if(c==="late") c=o.st==="air"||o.st==="departed"?"air":o.st==="landed"?"ok":"wait"; }
  return {t,c,at:o?vnTime(o.at):"",src:o&&o.src?SRC[o.src].s:""};
 }
 function frTab(sh){ const s0=frTab0(sh), w=ckTabMark(sh); return w&&!s0.startsWith("✕")?(w+(s0?" "+s0:"")):s0; }
@@ -1677,7 +1692,7 @@ function frUI(){
  for(const el of $$("[data-fs]")){ const sh=sheetBy(el.dataset.sc), x=sh&&sheetFlights(sh).find(y=>y.f===el.dataset.ff); if(!x) continue;
   if(!any){ el.hidden=true; continue; }
   const v=frView(sh,x); el.hidden=false; el.className="fs"+(v.c?" "+v.c:""); el.innerHTML=`<i></i><span>${esc(v.t)}</span>`+(v.at||v.src?`<small>${esc([v.src,v.at].filter(Boolean).join(" · "))}</small>`:""); }
- for(const el of $$("[data-tfs]")){ const sh=sheetBy(el.dataset.tfs); el.textContent=any&&sh?frTab(sh):""; }
+ for(const el of $$("[data-tfs]")){ const sh=sheetBy(el.dataset.tfs); el.textContent=any&&sh?frTab(sh):""; el.dataset.lv=any&&sh?frTabLv(sh):""; }
  const m=$("#frMsg"); if(m){ m.textContent=FRMSG||(!any?"Все источники выключены — у рейсов только ссылки":FRBUSY?"Проверяю…":FR.last?"Последняя проверка в "+vnTime(FR.last):"Ещё не проверял"); m.classList.toggle("miss",!!FRMSG); }
 }
 setInterval(()=>{ if(FR.auto&&frAny()&&document.visibilityState==="visible") frCheck(false); },60000);
@@ -1833,14 +1848,20 @@ function pAvio(doc,off,today){ const seen=new Set(), out=[];
   out.push(oRec({no,dest:tx(tr,"td.tt-ap"),destI:iata,sch,exp:done?null:(nw&&nw!==sch?nw:null),act:done?nw:null,txt:stx,st,src:"avionio.com"})); }
  return out; }
 async function fbLang(url){ if(BRDLANG[url]) return; BRDLANG[url]=1; try{ await fbText(url,20000); }catch(e){} }
+/* день d и день до него (для сайтов «вчера/сегодня/завтра» — только если день до него ещё есть на сайте); одинаковые рейсы — один раз */
+async function origDays(d,dw,get){ const days=[dayAddA(d,-1),d].filter(x=>!dw||dw(x));
+ const R=await Promise.allSettled(days.map(get)), out=[], seen=new Set(); let err=null;
+ for(const r of R){ if(r.status!=="fulfilled"){ err=r.reason; continue; } for(const o of r.value||[]){ const k=o.f+"|"+o.sch; if(seen.has(k)) continue; seen.add(k); out.push(o); } }
+ if(!out.length&&err) throw err; return out; }
 /* d — местная дата нужного вылета [г,м,д] */
-async function origOfficial(ap,d){ const off=ORIG[ap][0], today=localDay(Date.now(),off), dw=x=>{ const k=(Date.UTC(x[0],x[1]-1,x[2])-Date.UTC(today[0],today[1]-1,today[2]))/864e5; return k===-1?"yesterday":k===1?"tomorrow":"today"; };
+async function origOfficial(ap,d){ const off=ORIG[ap][0], today=localDay(Date.now(),off), dw=x=>{ const k=(Date.UTC(x[0],x[1]-1,x[2])-Date.UTC(today[0],today[1]-1,today[2]))/864e5; return k===-1?"yesterday":k===1?"tomorrow":k===0?"today":null; };
  switch(ORIG[ap][2]){
   case "svo": { const st=isoOf(d)+"T00:00:00%2B03:00", en=isoOf(dayAddA(d,1))+"T23:59:00%2B03:00"; return pSVO(await fbText(`https://www.svo.aero/bitrix/timetable/?direction=departure&dateStart=${st}&dateEnd=${en}&perPage=9999&page=0&locale=ru`,60000)); }
-  case "kuf": return pCards(fbDoc(await fbText(`https://ar-kuf.ru/board/?type=dep&date=${dw(d)}`)),4,d,"ar-kuf.ru");
-  case "ura": return pCards(fbDoc(await fbText(`https://ura.aero/board/?type=dep&date=${dw(d)}`)),5,d,"ura.aero");
+  /* табло по датам: берём день вылета по расчёту и день до него — перелёты длинные (до 10–11 ч), ночной рейс часто вылетел «вчера» по местному времени */
+  case "kuf": return origDays(d,dw,x=>fbText(`https://ar-kuf.ru/board/?type=dep&date=${dw(x)}`).then(h=>pCards(fbDoc(h),4,x,"ar-kuf.ru")));
+  case "ura": return origDays(d,dw,x=>fbText(`https://ura.aero/board/?type=dep&date=${dw(x)}`).then(h=>pCards(fbDoc(h),5,x,"ura.aero")));
   case "ufa": { const p2=n=>String(n).padStart(2,"0"); /* без даты сайт показывает только местное «сегодня» — после полуночи ночные рейсы уходят во «вчера» */
-   return pUFA(fbDoc(await fbText(`https://airportufa.ru/scoreboard/?filter_date=${p2(d[2])}.${p2(d[1])}.${d[0]}`)),d); }
+   return origDays(d,null,x=>fbText(`https://airportufa.ru/scoreboard/?filter_date=${p2(x[2])}.${p2(x[1])}.${x[0]}`).then(h=>pUFA(fbDoc(h),x))); }
   case "ikt": return pIKT(fbDoc(await fbText("https://iktport.ru/ru/")),today);
   case "oms": { let h=await fbText("https://aeroomsk.ru/"); const m=h.match(/http-equiv=["']?refresh["']?[^>]*url=([^"'>\s]+)/i); if(m&&h.length<2000) h=await fbText(new URL(m[1],"https://aeroomsk.ru/").toString()); return pOMS(fbDoc(h),today); }
   case "khv": return pKHV(fbDoc(await fbText("https://khv.aero/online/",60000)));
@@ -2305,6 +2326,7 @@ async function grpPoll(force){ if(!grpOn()) return; const now=Date.now(); if(!fo
  const body=await ckGet(`${GRP_BASE}/${CKS.grp.topic}/json?poll=1&since=${encodeURIComponent(CKG.since||String(Math.floor((now-12*3600e3)/1000)))}&auth=${grpAuth()}`,20000);
  for(const line of String(body).split("\n")){ if(!line.trim()) continue; let e, m; try{ e=JSON.parse(line); }catch(x){ continue; } if(!e||e.event!=="message") continue; CKG.since=e.id;
   if(CKG.ev.some(x=>x.id===e.id)) continue; try{ m=JSON.parse(e.message); }catch(x){ continue; } if(m&&m.p&&m.s){ m=await srvOpen(m); if(!m) continue; } else if(m) delete m.sv; if(!m||m.v!==1) continue; if((m.k==="st"||m.k==="hist"||m.k==="inb")&&!m.sv) continue; m.id=e.id; m.rt=(e.time||0)*1000; CKG.ev.push(m);
+  if(m.re) continue; /* повтор состояния с сервера — без уведомлений */
   if(m.k==="mark"&&CKS.on.notify) ckNote("g|"+e.id,`${m.f}: ${m.by}`,`${(MARKS[m.dir]||MARKS.A).concat(MARKS.D).find(x=>x[0]===m.s)?.[1]||m.s} в ${vnTime(m.t||m.at)}`);
   if(m.k==="st"&&CKS.on.notify){ const lt=m.late>=15?` (+${fbDur(m.late*60e3).slice(1)})`:"";
    ckNote("gs|"+e.id,`${m.f}: ${m.by}`,m.s==="dep"?`вылетел${m.org&&ORIG[m.org]?" из "+ORIG[m.org][1]:""} в ${vnTime(m.t)} по Вьетнаму${lt}`:m.s==="delay"?`прилёт ${vnTime(m.t)}${lt}`:m.s==="air"?`в воздухе (ADS-B), ${m.km?m.km+" км до "+(m.to||"PQC")+", ":""}прилёт ≈ ${vnTime(m.eta)}`:m.s==="cnx"?"рейс отменён":m.s==="div"?"ушёл на запасной":m.s); }

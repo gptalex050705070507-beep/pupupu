@@ -1887,7 +1887,13 @@ function origNeeds(){ const need=new Map(); if(!DAY) return need; const now=Date
  return need; }
 /* на табло «задержан», а нового времени нет */
 function delayNoTime(r){ return !!r&&!r.act&&r.st==="delay"&&(!r.est||r.est===r.sch); }
-function origRec(r,route){ const k=origKey(r,route); if(!k) return null; const c=BRD[k.key]; if(!c) return null; const want=r.sch-8*3600e3; let best=null;
+/* табло вылета + то, что о вылете сообщила группа (сервер слежения или коллега): табло важнее, группа дополняет */
+function origRec(r,route){ const b=origRec0(r,route), g=grpDep(r); if(!g) return b; if(!b) return g;
+ return b.act||b.st==="departed"?b:{...b,act:g.act,st:"departed",src:b.src+" + "+g.src}; }
+function grpDep(r){ if(!r||!r.sch||typeof CKG==="undefined"||!CKG.ev) return null; let m=null;
+ for(const e of CKG.ev) if(e.k==="st"&&e.s==="dep"&&e.f===r.f&&e.t&&e.t<r.sch&&e.t>r.sch-20*3600e3&&ORIG[e.org]) m=e;
+ return m?{f:r.f,no:r.no,ap:m.org,sch:m.t-(m.late||0)*60e3,exp:null,act:m.t,st:"departed",txt:"",src:"группа ("+m.by+")",at:m.at||m.rt}:null; }
+function origRec0(r,route){ const k=origKey(r,route); if(!k) return null; const c=BRD[k.key]; if(!c) return null; const want=r.sch-8*3600e3; let best=null;
  for(const o of c.list){ if(o.f!==r.f) continue; const v=vnApOf(o.dest+" "+o.destI); if(v&&v!==r.ap) continue; const ref=o.sch||o.exp||o.act; if(!ref||ref>r.sch-2*3600e3||ref<r.sch-20*3600e3) continue;
   const d=Math.abs(ref-want); if(!best||d<best.d) best={o,d}; }
  return best?{...best.o,ap:k.ap,at:c.at}:null; }
@@ -1943,7 +1949,7 @@ function fbArrHTML(r,T,route,ald){ const ref=T||r.sch, now=r.act||(ald&&!r.act?a
  let og="";
  if(o){ const od=(o.act||o.exp||o.sch)-o.sch, t=o.act||o.exp||o.sch, av=o.src==="avionio.com";
   og=`<div class="fbog${od>15*60e3?" late":""}"><b>Вылет из: ${esc(O?O[1]:o.ap)} (${esc(o.ap)})</b> · ${o.act?"вылетел":o.st==="cnx"?"отменён":od>=5*60e3?"задержан до":"по расписанию"} ${av?"≈":""}${vnTime(t)} по Вьетнаму <small>(${offLabel(t,O[0])} местн.)</small>${fbLate(od)}
-   ${!r.act&&od>15*60e3&&!(r.est&&r.est-r.sch>10*60e3)?`<div class="fbw">На табло ${esc(r.ap)} задержки ещё нет — прилёт ≈ ${vnTime(r.sch+od)}</div>`:""}<small class="fbs">${esc(o.txt||"")}${o.txt?" · ":""}${esc(o.src)}${av?" — время у avionio бывает сдвинуто, надёжнее разница":""}</small></div>`; }
+   ${!r.act&&od>15*60e3&&!(r.est&&r.est-r.sch>10*60e3)?`<div class="fbw">⚠ Источники расходятся: табло ${esc(r.ap)} — ${vnTime(r.est||r.sch)}, по факту вылета — ≈ ${vnTime(r.sch+od)}. Верить вылету</div>`:""}<small class="fbs">${esc(o.txt||"")}${o.txt?" · ":""}${esc(o.src)}${av?" — время у avionio бывает сдвинуто, надёжнее разница":""}</small></div>`; }
  else if(!r.act&&!ald&&r.st!=="arrived"&&r.st!=="cnx"){ const eta=r.est||r.sch, dur=flightDurMs(r.other,r.ap), k=origKey(r,route), city=k?ORIG[k.ap][1]:r.other;
   if(delayNoTime(r)) og=`<div class="fbog late"><b>Задержан — новое время не объявлено</b>${k?` · смотрю табло вылета ${esc(city)}${BRD[k.key]?BRD[k.key].err?" (не ответило)":" — рейса там пока нет":""}`:""}</div>`;
   else if(dur&&eta&&Date.now()>=eta-dur+10*60e3) og=`<div class="fbog"><b>В воздухе — по расчёту</b> · вылет из ${esc(city)} был ≈ ${vnTime(eta-dur)} по Вьетнаму <small>(полёт ≈ ${fbDur(dur).slice(1)}, прилёт по табло ${vnTime(eta)})</small></div>`;
@@ -2286,6 +2292,8 @@ async function grpPoll(force){ if(!grpOn()) return; const now=Date.now(); if(!fo
  for(const line of String(body).split("\n")){ if(!line.trim()) continue; let e, m; try{ e=JSON.parse(line); }catch(x){ continue; } if(!e||e.event!=="message") continue; CKG.since=e.id;
   if(CKG.ev.some(x=>x.id===e.id)) continue; try{ m=JSON.parse(e.message); }catch(x){ continue; } if(!m||m.v!==1) continue; m.id=e.id; m.rt=(e.time||0)*1000; CKG.ev.push(m);
   if(m.k==="mark"&&CKS.on.notify) ckNote("g|"+e.id,`${m.f}: ${m.by}`,`${(MARKS[m.dir]||MARKS.A).concat(MARKS.D).find(x=>x[0]===m.s)?.[1]||m.s} в ${vnTime(m.t||m.at)}`);
+  if(m.k==="st"&&CKS.on.notify){ const lt=m.late>=15?` (+${fbDur(m.late*60e3).slice(1)})`:"";
+   ckNote("gs|"+e.id,`${m.f}: ${m.by}`,m.s==="dep"?`вылетел${m.org&&ORIG[m.org]?" из "+ORIG[m.org][1]:""} в ${vnTime(m.t)} по Вьетнаму${lt}`:m.s==="delay"?`прилёт ${vnTime(m.t)}${lt}`:m.s==="air"?`в воздухе (ADS-B), ${m.km?m.km+" км до "+(m.to||"PQC")+", ":""}прилёт ≈ ${vnTime(m.eta)}`:m.s==="cnx"?"рейс отменён":m.s==="div"?"ушёл на запасной":m.s); }
   if(m.k==="ads"&&["em","away","ga","hold"].includes(m.s)) ckNote("ga|"+m.f+m.d+m.s,m.f,`ADS-B (${m.by}): ${({em:"сигнал бедствия",away:"удаляется от аэропорта",ga:"уход на второй круг",hold:"зона ожидания"})[m.s]}`); }
  CKG.ev=CKG.ev.filter(x=>now-(x.at||x.rt||0)<36*3600e3).slice(-400); LS.set("pqc-grp",CKG); }
 function grpAds(c){ if(!grpOn()) return null; const now=Date.now(), L=CKG.ev.filter(m=>m.k==="ads"&&m.f===c.f&&m.d===c.iso&&!m.me&&now-(m.at||0)<40*60e3); if(!L.length) return null;

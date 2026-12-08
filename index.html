@@ -1294,7 +1294,10 @@ const AUTO={};
 const APP=!!(window.PQC&&typeof window.PQC.copy==="function");
 /* сеть: в Android — мост; в браузере — напрямую к сайтам с CORS, к остальным через посредника (Cloudflare Worker).
    Адрес и ключ посредника — только на этом устройстве; ссылка вида …#relay=адрес&k=ключ настраивает его в один тап */
-const RELAY=(()=>{ let set=false; try{ const h=new URLSearchParams(location.hash.slice(1)); if(h.get("relay")){ localStorage.setItem("pqc-relay",JSON.stringify({u:h.get("relay").trim().replace(/\/+$/,""),k:(h.get("k")||"").trim()})); set=true; history.replaceState(null,"",location.pathname+location.search); } }catch(e){}
+const RELAY=(()=>{ let set=false; try{ const h=new URLSearchParams(location.hash.slice(1));
+  /* …&g=код группы — сразу включает группу гидов на этом устройстве */
+  const g=(h.get("g")||"").trim(); if(/^[A-Za-z0-9_-]{12,64}$/.test(g)){ const c=JSON.parse(localStorage.getItem("pqc-ck")||"{}"); c.on={...(c.on||{}),grp:true}; c.grp={...(c.grp||{}),topic:g}; localStorage.setItem("pqc-ck",JSON.stringify(c)); if(!h.get("relay")) history.replaceState(null,"",location.pathname+location.search); }
+  if(h.get("relay")){ localStorage.setItem("pqc-relay",JSON.stringify({u:h.get("relay").trim().replace(/\/+$/,""),k:(h.get("k")||"").trim()})); set=true; history.replaceState(null,"",location.pathname+location.search); } }catch(e){}
  let r={u:"",k:""}; try{ r={...r,...(JSON.parse(localStorage.getItem("pqc-relay")||"null")||{})}; }catch(e){} r.fresh=set; return r; })();
 const NATIVE=()=>!!(window.PQC&&typeof window.PQC.http==="function");
 const relayOn=()=>!NATIVE()&&!!RELAY.u&&!!RELAY.k;
@@ -4685,7 +4688,7 @@ buildDay(); status();
  $("#rlU").addEventListener("change",save); $("#rlK").addEventListener("change",save);
  $("#rlTest").addEventListener("click",async()=>{ save(); $("#rlMsg").textContent="Проверяю…"; $("#rlMsg").textContent=await relayPing(); });
  $("#rlLink").addEventListener("click",()=>{ save(); if(!relaySet()){ toast("Сначала впиши адрес и ключ",null); return; }
-  copyText((NATIVE()?"https://gptalex050705070507-beep.github.io/pupupu/":location.origin+location.pathname)+"#relay="+encodeURIComponent(RELAY.u)+"&k="+encodeURIComponent(RELAY.k),"Ссылка скопирована — отправь её коллегам лично, не в общий чат"); });
+  copyText((NATIVE()?"https://gptalex050705070507-beep.github.io/pupupu/":location.origin+location.pathname)+"#relay="+encodeURIComponent(RELAY.u)+"&k="+encodeURIComponent(RELAY.k)+(grpOn()?"&g="+encodeURIComponent(CKS.grp.topic):""),"Ссылка скопирована — отправь её коллегам лично, не в общий чат"); });
  if(RELAY.fresh) setTimeout(()=>toast("Посредник настроен на этом устройстве",null),900); }
 /* iPhone: фоновой работы нет — можно не гасить экран, пока приложение открыто */
 if(!(APP&&typeof window.PQC.setKeepAlive==="function")&&"wakeLock" in navigator){ $("#bgBox").hidden=false; $("#battBtn").hidden=true; $("#waSide").hidden=true;

@@ -1295,8 +1295,8 @@ const APP=!!(window.PQC&&typeof window.PQC.copy==="function");
 /* сеть: в Android — мост; в браузере — напрямую к сайтам с CORS, к остальным через посредника (Cloudflare Worker).
    Адрес и ключ посредника — только на этом устройстве; ссылка вида …#relay=адрес&k=ключ настраивает его в один тап */
 const RELAY=(()=>{ let set=false; try{ const h=new URLSearchParams(location.hash.slice(1));
-  /* …&g=код группы — сразу включает группу гидов на этом устройстве */
-  const g=(h.get("g")||"").trim(); if(/^[A-Za-z0-9_-]{12,64}$/.test(g)){ const c=JSON.parse(localStorage.getItem("pqc-ck")||"{}"); c.on={...(c.on||{}),grp:true}; c.grp={...(c.grp||{}),topic:g}; localStorage.setItem("pqc-ck",JSON.stringify(c)); if(!h.get("relay")) history.replaceState(null,"",location.pathname+location.search); }
+  /* …&gk=ключ закрытого канала гидов (свой сервер ntfy на VPS); ключ хранится только на устройстве */
+  const g=(h.get("gk")||"").trim(); if(/^[A-Za-z0-9_-]{16,64}$/.test(g)){ const c=JSON.parse(localStorage.getItem("pqc-ck")||"{}"); c.on={...(c.on||{}),grp:true}; c.grp={...(c.grp||{}),key:g}; localStorage.setItem("pqc-ck",JSON.stringify(c)); if(!h.get("relay")) history.replaceState(null,"",location.pathname+location.search); }
   if(h.get("relay")){ localStorage.setItem("pqc-relay",JSON.stringify({u:h.get("relay").trim().replace(/\/+$/,""),k:(h.get("k")||"").trim()})); set=true; history.replaceState(null,"",location.pathname+location.search); } }catch(e){}
  let r={u:"",k:""}; try{ r={...r,...(JSON.parse(localStorage.getItem("pqc-relay")||"null")||{})}; }catch(e){} r.fresh=set; return r; })();
 const NATIVE=()=>!!(window.PQC&&typeof window.PQC.http==="function");
@@ -1670,7 +1670,7 @@ function frView(sh,x){
 function frTab(sh){ const s0=frTab0(sh), w=ckTabMark(sh); return w&&!s0.startsWith("✕")?(w+(s0?" "+s0:"")):s0; }
 function frTab0(sh){ for(const x of sheetFlights(sh)){ const o=stBest(sh,x), ph=sh.kind!=="DEP"?flPhase(sh,x,o):null; if(ph) return ph.p==="done"?"✓ завершён":ph.p==="out"?"🚶 выходят":"🛂 паспортный"; if(!o) continue; if(o.st==="est"&&o.dnt) return "⏱ задержан"; { const T=schedMs(sh,x.t), t=sh.kind==="DEP"?o.etd:o.eta; if(o.st==="est"&&T&&t&&t-T>15*60e3) return "⏱ "+vnTime(t); }
  if(o.st==="cnx") return "✕ отменён"; if(o.st==="div") return "⚠ запасной";
- if(sh.kind!=="DEP"){ if(o.st==="landed") return "✓ "+vnTime(o.ld); if(o.st==="gnd_dest") return "✓ сел"; if(o.st==="air") return "✈ "+(o.eta?vnTime(o.eta):"в пути"); if(o.st==="departed") return "✈ в пути"; }
+ if(sh.kind!=="DEP"){ if(o.st==="landed") return "✓ "+vnTime(o.ld); if(o.st==="gnd_dest") return "✓ сел"; if(o.st==="air"||o.st==="departed") return "✈ "+(o.eta?"≈"+vnTime(o.eta):"в пути"); }
  else if(["departed","air","landed","gnd_dest"].includes(o.st)) return "✈ "+(o.tk?vnTime(o.tk):"вылетел"); } return ""; }
 function frUI(){
  if(!DAY) return; const any=frAny();
@@ -1895,7 +1895,7 @@ function delayNoTime(r){ return !!r&&!r.act&&r.st==="delay"&&(!r.est||r.est===r.
 function origRec(r,route){ const b=origRec0(r,route), g=grpDep(r); if(!g) return b; if(!b) return g;
  return b.act||b.st==="departed"?b:{...b,act:g.act,st:"departed",src:b.src+" + "+g.src}; }
 function grpDep(r){ if(!r||!r.sch||typeof CKG==="undefined"||!CKG.ev) return null; let m=null;
- for(const e of CKG.ev) if(e.k==="st"&&e.s==="dep"&&e.f===r.f&&e.t&&e.t<r.sch&&e.t>r.sch-20*3600e3&&ORIG[e.org]) m=e;
+ for(const e of CKG.ev) if(e.k==="st"&&e.sv&&e.s==="dep"&&e.f===r.f&&e.t&&e.t<r.sch&&e.t>r.sch-20*3600e3&&ORIG[e.org]) m=e;
  return m?{f:r.f,no:r.no,ap:m.org,sch:m.t-(m.late||0)*60e3,exp:null,act:m.t,st:"departed",txt:"",src:"группа ("+m.by+")",at:m.at||m.rt}:null; }
 function origRec0(r,route){ const k=origKey(r,route); if(!k) return null; const c=BRD[k.key]; if(!c) return null; const want=r.sch-8*3600e3; let best=null;
  for(const o of c.list){ if(o.f!==r.f) continue; const v=vnApOf(o.dest+" "+o.destI); if(v&&v!==r.ap) continue; const ref=o.sch||o.exp||o.act; if(!ref||ref>r.sch-2*3600e3||ref<r.sch-20*3600e3) continue;
@@ -1987,7 +1987,11 @@ function stBest(sh,x){ let o=FST[fkey(sh,x.f)]; const b=brdSt(sh,x); if(b&&(!o||
    Остальное считается из табло, которые приложение уже скачивает. */
 const CK_UA={"User-Agent":"Mozilla/5.0 (Linux; Android) PersonalFlightBoard/1.0","Accept-Language":"ru"};
 const CK0={on:{wx:true,sig:true,tc:true,ros:true,adsb:true,radar:true,logic:true,met:false,grp:false,notify:true},met:"",metOk:false,exitMin:40,busMin:10,contact:"",grp:{topic:"",name:"",lead:true}};
-let CKS=(()=>{ const s=LS.get("pqc-ck")||{}; return {...CK0,...s,on:{...CK0.on,...(s.on||{})},grp:{...CK0.grp,...(s.grp||{})}}; })();
+/* один общий канал для всех гидов: групп больше нет, делятся все и всегда */
+const GRP_TOPIC="pqc-7c653c8fa94fae7574", GRP_BASE="https://ntfy.157-228-135-27.sslip.io", GRP_KEY="t3LsbhWX0H_2sC8UD26OGKMa"; /* ключ канала вшит по решению Алексея (09.12.2026): в канале нет данных гостей, «вылетел/сели» защищены подписью сервера */
+/* вход в закрытый канал: ntfy принимает ?auth=base64("Basic base64(guide:ключ)") */
+const grpAuth=()=>btoa("Basic "+btoa("guide:"+String(CKS.grp.key||""))).replace(/=+$/,"");
+let CKS=(()=>{ const s=LS.get("pqc-ck")||{}, c={...CK0,...s,on:{...CK0.on,...(s.on||{})},grp:{...CK0.grp,...(s.grp||{})}}; c.on.grp=true; c.grp.topic=GRP_TOPIC; if(!c.grp.key) c.grp.key=GRP_KEY; return c; })();
 const ckSave=()=>LS.set("pqc-ck",CKS);
 let CKD={wx:{metar:{},taf:{},at:{}},sig:null,met:{},tc:LS.get("pqc-tc")||null,jma:null,ros:LS.get("pqc-ros")||{ev:{},at:0},ads:{at:0,src:"",h:{}},radar:null,alt:{},use:LS.get("pqc-ck-use")||{},pub:{}};
 let CKBUSY=false, CKERR={}, CKRT={};
@@ -2011,7 +2015,7 @@ const WIDE=/A3[3-5]\d|A38|B7[4-8]\d?|\b(330|350|380|747|767|777|787)\b|B78|B77|B
 /* мост Android есть? На iPhone/в браузере — нет */
 const BR=()=>!!(HTTPOK());
 /* в браузере — только сайты, которые сами разрешают чтение со страниц (CORS), простым GET без своих заголовков */
-const WEBOK=/^https:\/\/(api\.met\.no|www\.gdacs\.org|www\.jma\.go\.jp|api\.rainviewer\.com|tilecache\.rainviewer\.com|ntfy\.sh|nominatim\.openstreetmap\.org|router\.project-osrm\.org|valhalla1\.openstreetmap\.de)\//;
+const WEBOK=/^https:\/\/(api\.met\.no|www\.gdacs\.org|www\.jma\.go\.jp|api\.rainviewer\.com|tilecache\.rainviewer\.com|ntfy\.sh|ntfy\.157-228-135-27\.sslip\.io|nominatim\.openstreetmap\.org|router\.project-osrm\.org|valhalla1\.openstreetmap\.de)\//;
 const ANDR={wx:1,sig:1,ros:1,adsb:1}; /* в браузере — только через посредника */
 const ab64=buf=>{ const u=new Uint8Array(buf); let s=""; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
 async function webGet(url,ms,b64){ const ac=new AbortController(), to=setTimeout(()=>ac.abort(),ms||30000);
@@ -2139,7 +2143,7 @@ async function ckRos(force){ const now=Date.now(), R=CKD.ros; if(!force&&now-(R.
  for(const k in R.ev) if(now-R.ev[k].at>4*86400e3) delete R.ev[k]; LS.set("pqc-ros",R); }
 /* ---------- ADS-B: один запрос на район аэропорта (250 морских миль) ---------- */
 const ADSP=[["adsb.lol","lol",(la,lo)=>`https://api.adsb.lol/v2/point/${la}/${lo}/250`],["adsb.fi","fi",(la,lo)=>`https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/250`]];
-const grpOn=()=>!!(CKS.on.grp&&/^[A-Za-z0-9_-]{12,64}$/.test(String(CKS.grp.topic||"")));
+const grpOn=()=>!!(CKS.on.grp&&/^[A-Za-z0-9_-]{12,64}$/.test(String(CKS.grp.topic||""))&&/^[A-Za-z0-9_-]{16,64}$/.test(String(CKS.grp.key||"")));
 function adsWant(){ const now=Date.now(); return ckFlights().filter(c=>c.cs&&(c.dir==="A"?(c.t&&c.t>now-25*60e3&&c.t<now+110*60e3&&!(c.r&&(c.r.act||c.r.st==="arrived"))):(c.t&&c.t>now-40*60e3&&c.t<now+40*60e3&&!(c.r&&(c.r.act||c.r.st==="departed"))))); }
 async function ckAds(force){ if(grpOn()&&!CKS.grp.lead) return; const now=Date.now(), A=CKD.ads, F=adsWant(); if(!F.length) return;
  if(!force&&now-A.at<(document.visibilityState==="visible"?110e3:280e3)) return;
@@ -2233,6 +2237,8 @@ function ckHist(c){ const L=(CKH[c.here+"|"+c.dir+"|"+c.f]||[]).filter(e=>e.d!==
  const dl=done.map(e=>(e.act-e.sch)/6e4), late=dl.filter(x=>x>15), cnt={}; for(const e of L.slice(-10)) if(e.ac) cnt[e.ac]=(cnt[e.ac]||0)+1;
  const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]; return {n:done.length,days:L.length,late:late.length,avg:late.length?Math.round(late.reduce((a,b)=>a+b,0)/late.length):0,max:late.length?Math.round(Math.max(...late)):0,ac:top&&top[1]>=3?top[0]:"",acN:top?top[1]:0}; }
 /* ---------- выход туристов: посадка + обычное время + автобус + очередь на паспортном ---------- */
+/* сведения сервера слежения о рейсе (подписанные): история «обычно …» и самолёт на рейс */
+function grpSrv(k,c){ if(typeof CKG==="undefined"||!CKG.ev) return null; let m=null; for(const e of CKG.ev) if(e.k===k&&e.sv&&e.f===c.f&&e.d===c.iso) m=e; return m; }
 function ckMyExit(){ const L=(LS.get("pqc-fexit")||[]).filter(e=>e.out>e.land&&e.out-e.land<150*60e3&&e.out-e.land>8*60e3).slice(-10); return L.length>=3?{avg:Math.round(L.reduce((a,e)=>a+(e.out-e.land)/6e4,0)/L.length),n:L.length}:null; }
 function ckExit(c){ if(c.dir!=="A"||!c.r) return null; const s=adsbSt(c); if(delayNoTime(c.r)&&!(s&&s.land)) return null; const land=c.r.act||(s&&s.land)||c.t; if(!land) return null; const L=BRD[`a|${c.here}|A|${c.iso}`]; let n=0,w=0;
  if(L) for(const r of L.list){ if(r.f===c.f||r.ferry||VNAP.has(r.other)) continue; const t=r.act||r.est||r.sch; if(!t||t<land-20*60e3||t>land+30*60e3) continue; n++; w+=WIDE.test(r.ac||"")?2:1; }
@@ -2265,7 +2271,7 @@ function flExit(f,iso){ const M=CKMARK[mkKey(f,iso,"A")]||{}; let best=M.out?{t:
 function flLand(sh,x,o){ const f=flKey(x.iata||x.f), iso=dISO(sh); if(o===undefined) o=stBest(sh,x);
  if(o&&o.st==="landed"&&o.ld) return o.ld; if(o&&o.st==="gnd_dest") return o.ld||o.at||null;
  const M=CKMARK[mkKey(f,iso,"A")]||{}; if(M.land) return M.land;
- for(const m of CKG.ev) if(m.k==="mark"&&m.s==="land"&&m.f===f&&m.d===iso) return m.t||m.at; return null; }
+ for(const m of CKG.ev) if(m.k==="mark"&&m.s==="land"&&m.sv&&m.f===f&&m.d===iso) return m.t||m.at; return null; }
 /* после посадки: паспортный контроль и багаж → гости выходят → завершён (3 ч после посадки) */
 function flPhase(sh,x,o){ if(!sh||isX(sh)||sh.kind==="DEP") return null; const f=flKey(x.iata||x.f), iso=dISO(sh), now=Date.now(), land=flLand(sh,x,o), ex=flExit(f,iso), base=land||(ex&&ex.t);
  if(base&&now-base>=3*3600e3) return {p:"done",land,ex};
@@ -2288,21 +2294,26 @@ function autoExit(){ if(!DAY) return; const now=Date.now(), seen=new Set(); let 
  try{ fbUI(); }catch(e){} }
 const mkKey=(f,d,dir)=>f+"|"+d+"|"+dir;
 async function grpPub(o){ if(!grpOn()) return; const m={v:1,by:String(CKS.grp.name||"гид").slice(0,24),at:Date.now(),...o};
- try{ const b=await ckGet(`https://ntfy.sh/${CKS.grp.topic}/publish?message=${encodeURIComponent(JSON.stringify(m))}&title=PQC`,20000); let id=""; try{ id=JSON.parse(b).id||""; }catch(e){}
+ try{ const b=await ckGet(`${GRP_BASE}/${CKS.grp.topic}/publish?message=${encodeURIComponent(JSON.stringify(m))}&title=PQC&auth=${grpAuth()}`,20000); let id=""; try{ id=JSON.parse(b).id||""; }catch(e){}
   m.id=id||("me"+m.at); m.me=1; CKG.ev.push(m); LS.set("pqc-grp",CKG); delete CKERR.grp; }catch(e){ CKERR.grp=e.message; } }
+/* события «вылетел/сели» принимаем только с подписью сервера слежения (ECDSA P-256) */
+const SRV_PUB="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESJkHjifawSUEdEko/kjhXDkmpn/AVLDg8aYkqHvOGWHy3LfdM8N+kBLGIMuzGK0e/i6GumrhyS+GjDSiyd3v/Q=="; let SRV_KEY=null;
+async function srvOpen(m){ if(!m||!m.p||!m.s) return null; try{ if(!SRV_KEY) SRV_KEY=await crypto.subtle.importKey("spki",Uint8Array.from(atob(SRV_PUB),c=>c.charCodeAt(0)),{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+ const ok=await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},SRV_KEY,Uint8Array.from(atob(m.s),c=>c.charCodeAt(0)),new TextEncoder().encode(m.p)); if(!ok) return null; const x=JSON.parse(m.p); x.sv=1; return x; }catch(e){ return null; } }
 async function grpPoll(force){ if(!grpOn()) return; const now=Date.now(); if(!force&&now-(CKG.at||0)<(document.visibilityState==="visible"?55e3:170e3)) return; CKG.at=now;
  if(CKG.topic!==CKS.grp.topic){ CKG.topic=CKS.grp.topic; CKG.since=""; CKG.ev=[]; }
- const body=await ckGet(`https://ntfy.sh/${CKS.grp.topic}/json?poll=1&since=${encodeURIComponent(CKG.since||String(Math.floor((now-12*3600e3)/1000)))}`,20000);
+ const body=await ckGet(`${GRP_BASE}/${CKS.grp.topic}/json?poll=1&since=${encodeURIComponent(CKG.since||String(Math.floor((now-12*3600e3)/1000)))}&auth=${grpAuth()}`,20000);
  for(const line of String(body).split("\n")){ if(!line.trim()) continue; let e, m; try{ e=JSON.parse(line); }catch(x){ continue; } if(!e||e.event!=="message") continue; CKG.since=e.id;
-  if(CKG.ev.some(x=>x.id===e.id)) continue; try{ m=JSON.parse(e.message); }catch(x){ continue; } if(!m||m.v!==1) continue; m.id=e.id; m.rt=(e.time||0)*1000; CKG.ev.push(m);
+  if(CKG.ev.some(x=>x.id===e.id)) continue; try{ m=JSON.parse(e.message); }catch(x){ continue; } if(m&&m.p&&m.s){ m=await srvOpen(m); if(!m) continue; } else if(m) delete m.sv; if(!m||m.v!==1) continue; if((m.k==="st"||m.k==="hist"||m.k==="inb")&&!m.sv) continue; m.id=e.id; m.rt=(e.time||0)*1000; CKG.ev.push(m);
   if(m.k==="mark"&&CKS.on.notify) ckNote("g|"+e.id,`${m.f}: ${m.by}`,`${(MARKS[m.dir]||MARKS.A).concat(MARKS.D).find(x=>x[0]===m.s)?.[1]||m.s} в ${vnTime(m.t||m.at)}`);
   if(m.k==="st"&&CKS.on.notify){ const lt=m.late>=15?` (+${fbDur(m.late*60e3).slice(1)})`:"";
    ckNote("gs|"+e.id,`${m.f}: ${m.by}`,m.s==="dep"?`вылетел${m.org&&ORIG[m.org]?" из "+ORIG[m.org][1]:""} в ${vnTime(m.t)} по Вьетнаму${lt}`:m.s==="delay"?`прилёт ${vnTime(m.t)}${lt}`:m.s==="air"?`в воздухе (ADS-B), ${m.km?m.km+" км до "+(m.to||"PQC")+", ":""}прилёт ≈ ${vnTime(m.eta)}`:m.s==="cnx"?"рейс отменён":m.s==="div"?"ушёл на запасной":m.s); }
+  if(m.k==="inb"&&CKS.on.notify) ckNote("gi|"+m.f+m.d+m.s,`${m.f}: самолёт на рейс`,m.s==="cnx"?`обратный рейс ${m.via} из Фукуока отменён — рейс под вопросом`:`обратный рейс ${m.via} улетел из Фукуока на ${fbDur(m.late*60e3).slice(1)} позже — возможна задержка`);
   if(m.k==="ads"&&["em","away","ga","hold"].includes(m.s)) ckNote("ga|"+m.f+m.d+m.s,m.f,`ADS-B (${m.by}): ${({em:"сигнал бедствия",away:"удаляется от аэропорта",ga:"уход на второй круг",hold:"зона ожидания"})[m.s]}`); }
  CKG.ev=CKG.ev.filter(x=>now-(x.at||x.rt||0)<36*3600e3).slice(-400); LS.set("pqc-grp",CKG); }
 function grpAds(c){ if(!grpOn()) return null; const now=Date.now(), L=CKG.ev.filter(m=>m.k==="ads"&&m.f===c.f&&m.d===c.iso&&!m.me&&now-(m.at||0)<40*60e3); if(!L.length) return null;
  const st={src:"группа ("+L[L.length-1].by+")",at:L[L.length-1].at,d:L[L.length-1].km||0,gs:0,alt:0};
- for(const m of L){ if(m.s==="land") st.land=m.t; if(m.s==="tk") st.tk=m.t; if(m.s==="em") st.em=m.em||"сигнал бедствия"; if(m.s==="ga") st.ga=1; if(m.s==="hold") st.hold=1; if(m.s==="away") st.away=1; if(m.s==="eta"){ st.eta=m.eta; st.hold=0; } }
+ for(const m of L){ if(m.s==="land"&&m.sv) st.land=m.t; if(m.s==="tk") st.tk=m.t; if(m.s==="em") st.em=m.em||"сигнал бедствия"; if(m.s==="ga") st.ga=1; if(m.s==="hold") st.hold=1; if(m.s==="away") st.away=1; if(m.s==="eta"){ st.eta=m.eta; st.hold=0; } }
  return st; }
 function ckMarks(c){ const k=mkKey(c.f,c.iso,c.dir), own=CKMARK[k]||{}, out=[]; for(const [s,n] of MARKS[c.dir]) if(own[s]) out.push({s,n,t:own[s],by:"я"});
  for(const m of CKG.ev) if(m.k==="mark"&&!m.me&&m.f===c.f&&m.d===c.iso) out.push({s:m.s,n:(MARKS[c.dir].find(x=>x[0]===m.s)||[m.s,m.s])[1],t:m.t||m.at,by:m.by}); return out.sort((a,b)=>a.t-b.t); }
@@ -2345,10 +2356,12 @@ function ckItems(c,big){ const L=[], now=Date.now(), A=c.dir==="A", P=c.here; co
    for(const r of ckFerry(c)) add(0,"Перегон",`к ${P} идёт пустой самолёт ${r.no||r.f} из ${apName(r.other)} ≈ ${vnTime(r.est||r.sch)} — возможно, замена`,"табло "+P); }
   if(A&&!done&&!up){ const m=ckMass(c); if(m) add(m.n>=5?2:1,"Аэропорт вылета",`в ${m.city} задержано ${m.n} вылетов больше чем на час`,m.src||"табло вылета",m.n>=5?`mass|${c.f}|${c.iso}`:null); }
   if(!done){ const a=ckAirl(c); if(a) add(1,"Сбой у авиакомпании",`у ${a.name} задержаны ${a.d} из ${a.n} рейсов в ${P} за эти часы`,"табло "+P); }
+  if(A&&!done){ const ib=grpSrv("inb",c); if(ib) add(ib.s==="cnx"?2:1,"Самолёт на этот рейс",ib.s==="cnx"?`обратный рейс ${ib.via} из Фукуока отменён — рейс под вопросом`:`обратный рейс ${ib.via} улетел из Фукуока на ${fbDur(ib.late*60e3).slice(1)} позже — возможна задержка`,"сервер слежения · табло "+P,null,{keep:1}); }
+  const hs=A?grpSrv("hist",c):null; if(hs&&!done) add(0,"Обычно",Math.abs(hs.med)<5?`прилетает вовремя (по ${hs.n} прилётам)`:`прилетает на ${Math.abs(hs.med)} мин ${hs.med>0?"позже":"раньше"} расписания (по ${hs.n} прилётам${hs.late?`, опаздывал больше 15 мин ${hs.late} раз`:""})`,"сервер слежения · табло "+P,null,{keep:1});
   const h=ckHist(c);
   if(h&&c.r&&c.r.ac&&h.ac&&acN(c.r.ac)!==h.ac) add(1,"Смена самолёта",`обычно ${h.ac}, сегодня ${acN(c.r.ac)} — возможно, замена`,"история табло "+P);
-  if(h&&h.n>=2&&(big||h.late)) add(0,"История рейса",`за ${h.days} дн.: ${h.late?`опаздывал ${h.late} из ${h.n}, в среднем +${fbDur(h.avg*6e4).slice(1)}${h.max>h.avg+20?`, максимум +${fbDur(h.max*6e4).slice(1)}`:""}`:`опозданий больше 15 мин не было (${h.n} рейсов)`}`,"табло "+P);
-  if(A&&!flExit(c.f,c.iso)){ const x=ckExit(c); if(x&&!(c.r&&c.r.act&&now>x.t+60*60e3)) add(0,"Выход туристов",`≈ ${vnTime(x.t)} — ${x.landed?"посадка":"посадка ≈"} ${vnTime(x.land)} + ${x.base} мин${x.my?" (по твоим отметкам)":""}${x.bus?` + автобус ${x.ex} мин (стоянка ${x.bay})`:x.bus===false?` (стоянка ${x.bay} у телетрапа)`:x.bay?` · стоянка ${x.bay}`:""}${x.q?` + очередь ≈ ${x.q} мин: ещё ${x.n} междунар. рейса в это время`:""}`,"ориентир"+(x.stands?"":" · стоянки у телетрапа можно отметить в меню"),null,{keep:1}); } }
+  if(h&&h.n>=2&&(big||h.late)&&!hs) add(0,"История рейса",`за ${h.days} дн.: ${h.late?`опаздывал ${h.late} из ${h.n}, в среднем +${fbDur(h.avg*6e4).slice(1)}${h.max>h.avg+20?`, максимум +${fbDur(h.max*6e4).slice(1)}`:""}`:`опозданий больше 15 мин не было (${h.n} рейсов)`}`,"табло "+P);
+  /* «Выход туристов» убран по просьбе Алексея */ }
  if(CKS.on.wx||CKS.on.met){ const w=wxAt(P,A?c.t:c.etd,!A); if(w&&!(A&&done)) add(w.lv,`Погода ${P} к ${A?"прилёту":"вылету"}`,w.t,w.s,w.lv>=2?`wx|${P}|${c.f}|${c.iso}`:null);
   if(c.other&&!(A&&(done||up))&&!(!A&&done)){ const w2=wxAt(c.other,A?c.etd:c.eta,A); if(w2) add(w2.lv,`Погода ${apName(c.other)} к ${A?"вылету":"прилёту"}`,w2.t,w2.s); } }
  if(CKS.on.sig&&CKD.sig&&!done&&c.other){ const H=A?sigRoute(c.other,P,c.etd||now,c.t):sigRoute(P,c.other,c.etd,c.eta);
@@ -2360,7 +2373,7 @@ function ckItems(c,big){ const L=[], now=Date.now(), A=c.dir==="A", P=c.here; co
   if(R.n40!=null&&R.n40<=50) add(R.n40<=20?2:1,"Радар",`грозовые ячейки в ${R.n40} км от ${P}`,s,R.n40<=20?`rad|${P}|${Math.round(R.t/36e5)}`:null);
   else if(R.m15>=30) add(1,"Радар","сильный дождь над аэропортом",s); else if(R.m40>=20) add(0,"Радар","дождь в 40 км от аэропорта",s); else if(big) add(0,"Радар","в 40 км от аэропорта осадков нет",s,null,{ok:1}); }
  for(const e of (CKCHAT[c.f+"|"+c.iso]||[]).concat(CKG.ev.filter(m=>m.k==="chat"&&!m.me&&m.f===c.f&&m.d===c.iso))) if(big||now-e.at<6*3600e3) add(e.kind==="cnx"?2:e.kind==="delay"?1:0,"Из чата"+(e.by?" ("+e.by+")":""),`«${e.txt}»${e.t?` → ${e.kind==="land"?"сел":e.kind==="dep"?"вылет":"новое время"} ≈ ${vnTime(e.t)}`:""}`,"отправлено в "+vnTime(e.at),null,{keep:1});
- const mk=ckMarks(c); if(mk.length) add(0,"Отметки",mk.map(m=>`${m.n} ${vnTime(m.t)}${m.by!=="я"?" ("+m.by+")":""}`).join(" · "),grpOn()?"группа ntfy.sh":"",null,{ok:1,keep:1});
+ const mk=ckMarks(c); if(mk.length) add(0,"Отметки",mk.map(m=>`${m.n} ${vnTime(m.t)}${m.by!=="я"?" ("+m.by+")":""}`).join(" · "),grpOn()?"группа гидов":"",null,{ok:1,keep:1});
  return L.sort((a,b)=>b.lv-a.lv); }
 function ckHTML(c,big){ try{ if(!c||!ckAny()) return ""; const L=ckItems(c,big).filter(i=>big||i.lv>=1||i.keep); if(!L.length) return "";
   return `<div class="ckb">${L.map(i=>`<div class="ckl${i.lv?" l"+i.lv:i.ok?" ok":""}"><b>${esc(i.h)}</b> ${esc(i.t)}${i.u?` <a class="lnk" href="${esc(i.u)}" target="_blank" rel="noopener">${esc(i.ul||"открыть")}</a>`:""}${i.s?`<small>${esc(i.s)}</small>`:""}</div>`).join("")}</div>`; }catch(e){ return ""; } }
@@ -2386,7 +2399,7 @@ const CKLIST=[["wx","Погода в аэропортах","METAR и TAF с avia
  ["radar","Радар осадков","RainViewer, только для личного использования: грозовые ячейки и ливни у аэропорта"],
  ["logic","Подсказки по табло","самолёт на вылет (ротация), запасные аэропорты, пропажа с табло, сбой авиакомпании, массовые задержки в аэропорту вылета, перегоны, смена типа, история опозданий, время выхода туристов"],
  ["met","Прогноз MET Norway","почасовой прогноз: обледенение перед вылетом, гроза к прилёту. Их условия требуют контакт в запросе и согласие человека"],
- ["grp","Группа гидов (ntfy.sh)","общие отметки «сели / вышли», сообщения из чатов и ADS-B между телефонами. Канал публичный: кто знает код, тот видит"],
+ ["grp","Общий закрытый канал гидов","общие отметки «сели / вышли», сообщения сервера о вылетах и задержках, ADS-B между телефонами. Канал публичный: только номера рейсов, время и имена гидов, без туристов"],
  ["notify","Уведомления","задержки, ограничения, зона ожидания, уход на запасной, отметки коллег — пока приложение работает"]];
 function ckSetMsg(){ const el=$("#ckMsg"); if(!el) return; const e=Object.entries(CKERR), u=CKD.use.d===utcDay()?CKD.use:{};
  el.textContent=(CKD.last?"Последняя проверка в "+vnTime(CKD.last):"Ещё не проверял")+(u.lol||u.fi?` · ADS-B сегодня: adsb.lol ${u.lol||0}, adsb.fi ${u.fi||0}`:"")+(e.length?" · не ответили: "+e.map(([k,m])=>k+" ("+m+")").join(", "):"");
@@ -2396,19 +2409,18 @@ function ckSetUI(){ const box=$("#ckSet"); if(!box) return;
    <label class="ckc"><input type="checkbox" data-ckb="metOk"${CKS.metOk?" checked":""}><span>Я прочитал и принимаю <a class="lnk" href="https://api.met.no/doc/TermsOfService" target="_blank" rel="noopener">условия MET Norway</a> (данные CC BY 4.0)</span></label></div>`
   :k==="logic"?`<div class="ckx ck3"><label><span>Посадка → выход, мин</span><input type="number" inputmode="numeric" data-ckv="exitMin" value="${esc(CKS.exitMin)}"></label><label><span>Автобус, мин</span><input type="number" inputmode="numeric" data-ckv="busMin" value="${esc(CKS.busMin)}"></label>
    <label class="w"><span>Стоянки у телетрапа (через запятую)</span><input type="text" data-ckv="contact" value="${esc(CKS.contact)}" placeholder="например 1, 2, 3"></label></div>`
-  :k==="grp"?`<div class="ckx"><input type="text" data-ckv="grp.topic" value="${esc(CKS.grp.topic)}" placeholder="Код группы (одинаковый у всех)" autocomplete="off" spellcheck="false">
-   <div class="ckbt"><button type="button" class="btn" data-ckgen>Новая группа</button><button type="button" class="btn" data-ckcopy>Скопировать код</button></div>
+  :k==="grp"?`<div class="ckx"><small class="srs">Общий закрытый канал всех гидов на нашем сервере. Подключается сам.</small>
    <input type="text" data-ckv="grp.name" value="${esc(CKS.grp.name)}" placeholder="Твоё имя для коллег" autocomplete="off">
    <label class="ckc"><input type="checkbox" data-ckb="grp.lead"${CKS.grp.lead?" checked":""}><span>Этот телефон опрашивает ADS-B для группы (у остальных выключи — лимит считается на IP)</span></label></div>`
   :k==="adsb"?`<small class="srs">Данные: <a class="lnk" href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL), <a class="lnk" href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a></small>`
   :k==="radar"?`<small class="srs">Weather data by <a class="lnk" href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a></small>`:"";
- box.innerHTML=CKLIST.map(([k,n,h])=>{ const andr=(!BR()&&ANDR[k])||(k==="notify"&&!NATIVE()&&!("Notification" in window)), on=!andr&&!!CKS.on[k]; return `<div class="src${on?" on":""}${andr?" andr":""}"><div class="srh"><span class="srd"></span><b>${esc(n)}</b><input type="checkbox" class="sw" data-ckon="${k}"${on?" checked":""}${andr?" disabled":""} aria-label="${esc(n)}"></div>
+ box.innerHTML=CKLIST.map(([k,n,h])=>{ const andr=(!BR()&&ANDR[k])||(k==="notify"&&!NATIVE()&&!("Notification" in window)), on=!andr&&!!CKS.on[k]; return `<div class="src${on?" on":""}${andr?" andr":""}"><div class="srh"><span class="srd"></span><b>${esc(n)}</b><input type="checkbox" class="sw" data-ckon="${k}"${on?" checked":""}${andr||k==="grp"?" disabled":""} aria-label="${esc(n)}"></div>
   <small class="srs">${andr?(k==="notify"?"<b>Здесь уведомления недоступны</b> — на iPhone добавь приложение на экран «Домой». ":"<b>Нужен посредник</b> — браузер не может читать этот сайт напрямую, настрой «Посредник» выше. "):""}${esc(h)}${CKERR[k]&&!andr?" · ошибка: "+esc(CKERR[k]):""}</small>${on?ex(k):""}</div>`; }).join(""); ckSetMsg(); }
 function ckSetPath(p,v){ const a=p.split("."); if(a.length===2) CKS[a[0]][a[1]]=v; else CKS[p]=v; }
 document.addEventListener("change",e=>{ const el=e.target; if(!el.closest||!el.closest("#ckSet")) return;
  if(el.dataset.ckon){ CKS.on[el.dataset.ckon]=el.checked; ckSave(); if(el.dataset.ckon==="notify"&&el.checked){ try{ if(window.PQC&&window.PQC.askNotify) window.PQC.askNotify(); else if("Notification" in window&&Notification.permission==="default") Notification.requestPermission().then(p=>{ if(p!=="granted") toast("Уведомления не разрешены — включи их в настройках iPhone для этого приложения",null); }); }catch(x){} } ckSetUI(); fbUI(); if(el.checked) setTimeout(()=>ckTick(true),300); return; }
  if(el.dataset.ckb){ ckSetPath(el.dataset.ckb,el.checked); ckSave(); if(el.dataset.ckb==="metOk"&&el.checked) setTimeout(()=>ckTick(true),300); return; }
- if(el.dataset.ckv){ const p=el.dataset.ckv, v=/Min$/.test(p)?Math.max(0,Math.min(240,parseInt(el.value,10)||0)):String(el.value||"").trim(); ckSetPath(p,v); ckSave(); if(p==="grp.topic"){ CKG={since:"",ev:[],topic:""}; LS.set("pqc-grp",CKG); } fbUI(); } });
+ if(el.dataset.ckv){ const p=el.dataset.ckv, v=/Min$/.test(p)?Math.max(0,Math.min(240,parseInt(el.value,10)||0)):String(el.value||"").trim(); ckSetPath(p,v); ckSave(); if(p==="grp.topic"||p==="grp.key"){ CKG={since:"",ev:[],topic:""}; LS.set("pqc-grp",CKG); } fbUI(); } });
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("#ckSet [data-ckgen],#ckSet [data-ckcopy]"); if(!b) return;
  if(b.dataset.ckgen!==undefined){ const r=new Uint8Array(9); crypto.getRandomValues(r); CKS.grp.topic="pqc-"+[...r].map(x=>x.toString(16).padStart(2,"0")).join(""); ckSave(); CKG={since:"",ev:[],topic:""}; LS.set("pqc-grp",CKG); ckSetUI(); toast("Новая группа создана — отправь код коллегам",null); }
  else { const t=CKS.grp.topic; if(!t){ toast("Сначала создай группу или вставь код",null); return; } try{ if(APP) window.PQC.copy(t); else navigator.clipboard.writeText(t); toast("Код группы скопирован",null); }catch(x){ toast(t,null); } } });
@@ -4689,7 +4701,7 @@ buildDay(); status();
  $("#rlU").addEventListener("change",save); $("#rlK").addEventListener("change",save);
  $("#rlTest").addEventListener("click",async()=>{ save(); $("#rlMsg").textContent="Проверяю…"; $("#rlMsg").textContent=await relayPing(); });
  $("#rlLink").addEventListener("click",()=>{ save(); if(!relaySet()){ toast("Сначала впиши адрес и ключ",null); return; }
-  copyText((NATIVE()?"https://gptalex050705070507-beep.github.io/pupupu/":location.origin+location.pathname)+"#relay="+encodeURIComponent(RELAY.u)+"&k="+encodeURIComponent(RELAY.k)+(grpOn()?"&g="+encodeURIComponent(CKS.grp.topic):""),"Ссылка скопирована — отправь её коллегам лично, не в общий чат"); });
+  copyText((NATIVE()?"https://gptalex050705070507-beep.github.io/pupupu/":location.origin+location.pathname)+"#relay="+encodeURIComponent(RELAY.u)+"&k="+encodeURIComponent(RELAY.k),"Ссылка скопирована — отправь её коллегам лично, не в общий чат"); });
  if(RELAY.fresh) setTimeout(()=>toast("Посредник настроен на этом устройстве",null),900); }
 /* iPhone: фоновой работы нет — можно не гасить экран, пока приложение открыто */
 if(!(APP&&typeof window.PQC.setKeepAlive==="function")&&"wakeLock" in navigator){ $("#bgBox").hidden=false; $("#battBtn").hidden=true; $("#waSide").hidden=true;

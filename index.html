@@ -357,6 +357,15 @@ textarea:not(:placeholder-shown){background:var(--note);box-shadow:inset 0 0 0 1
 .actb .btn.cur{box-shadow:inset 0 0 0 2px currentColor}
 .actb .lk{min-height:52px;font-size:16px;justify-content:flex-start;padding:0 16px;border-radius:14px}
 .lrows{display:grid;background:var(--card);border-radius:14px;overflow:hidden}
+.ghd,.ghm{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ghm .btn{min-height:44px;font-size:15px}.ghm .btn[aria-pressed="true"]{background:var(--acc);color:var(--onacc)}
+.ght{background:var(--card);border-radius:14px;overflow:auto;box-shadow:inset 0 0 0 1px var(--line)}
+.ght table{width:100%;border-collapse:collapse;font-size:14px}
+.ght th{position:sticky;top:0;background:var(--card2);color:var(--ink2);font-size:var(--foot);font-weight:600;text-align:left;padding:8px 10px}
+.ght td{padding:9px 10px;border-top:1px solid var(--line);vertical-align:top;color:var(--ink)}
+.ght td:nth-child(-n+2){white-space:nowrap;font-variant-numeric:tabular-nums;width:1%}
+.ght td div+div{margin-top:3px}.ght td small{display:block;margin-top:3px;color:var(--ink3);font-size:var(--foot)}
+.ght tr.off td{color:var(--ink3)}
 .lrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:2px 12px;min-height:54px;padding:8px 14px;color:var(--ink);text-decoration:none;transition:background-color .15s,transform .12s}
 .lrow+.lrow{border-top:1px solid var(--line)}
 .lrow:active{background:var(--fill2)}
@@ -808,6 +817,11 @@ button.lrow{width:100%;border:0;background:none;font:inherit;text-align:left;cur
    <div id="geoSrc" class="srcl"></div>
    <button type="button" class="btn" id="geoAgain">Искать ненайденные отели заново</button>
    <p class="gsub" id="geoMsg"></p>
+  </div>
+  <div class="gh">Программы гида</div>
+  <div class="gcard" style="display:grid;gap:12px">
+   <p class="help">Таблица: с какого числа по какое и какие программы были у гида. Копится из загруженных PDF и не стирается при удалении дня.</p>
+   <button type="button" class="btn" data-ghist>Открыть таблицу программ</button>
   </div>
   <div class="gh">База: отели, контакты, теги</div>
   <div class="gcard" style="display:grid;gap:12px">
@@ -1347,6 +1361,7 @@ const curKey=()=>"pqc-cur-"+(DAY?DAY.id:"");
 function paxCount(sheets){ return sheets.reduce((a,s)=>a+s.hotels.reduce((x,h)=>x+h.b.reduce((y,b)=>y+(b[3]?b[3].a+b[3].c+b[3].i:b[2].length),0),0),0); }
 function upsertDay(ent){ DAYS=DAYS.filter(d=>d.id!==ent.id).concat([ent]).sort((a,b)=>b.id.localeCompare(a.id)); LS.set("pqc-days",DAYS); }
 function storeData(id,data){
+ if(typeof ghRecord==="function") ghRecord(id,data);
  if(LS.set("pqc-data-"+id,data)) return;
  for(const d of [...DAYS].reverse()){ if(d.id===id) continue; LS.del("pqc-data-"+d.id); if(LS.set("pqc-data-"+id,data)) return; }
 }
@@ -3900,6 +3915,9 @@ document.addEventListener("click",e=>{
  const mpk=t.closest("[data-mpk]"); if(mpk){ mapSharePick(mpk.dataset.mpk,mpk.dataset.ml); return; }
  const hbo=t.closest("[data-hbo]"); if(hbo){ openGeo(hbo.dataset.hbo,hbo.dataset.ml,hbo.dataset.ga); return; }
  if(t.closest("[data-hbl]")){ openHotelBase(""); return; }
+ if(t.closest("[data-ghist]")){ openGHist(); return; }
+ const ghm=t.closest("[data-ghm]"); if(ghm){ GHV.mode=ghm.dataset.ghm; ghRefresh(); return; }
+ if(t.closest("[data-ghcopy]")){ copyText(ghText(),"Таблица скопирована"); return; }
  if(t.closest("[data-tplist]")){ tpList(); return; }
  if(t.closest("[data-bx]")){ baseExport(); return; }
  if(t.closest("[data-osmall]")){ osmHotels(); return; }
@@ -4326,6 +4344,67 @@ function openHotelBase(q){
   <div class="lrows hbl">${hbRows(q)}</div>
   <div class="grid"><button type="button" class="btn" data-bx>Экспорт базы</button><label class="btn" for="baseIn">Импорт базы</label></div></div>`);
 }
+/* ================= программы гида по датам: история не пропадает при удалении дня ================= */
+function normGH(d){ return {v:1,d:{...(d.d||{})}}; }
+let GH=normGH(LS.get("pqc-ghist")||{});
+function ghProg(sh){
+ const n=sh.foot?sh.foot.adu+sh.foot.chd+sh.foot.inf:0, r=repOf(sh);
+ let l;
+ if(isX(sh)) l=tourShort(sh);
+ else { const fl=[...new Set(sh.hotels.flatMap(h=>h.b.map(b=>String(b[1]&&b[1][0]||"").trim())).filter(Boolean))].slice(0,3);
+  l=(sh.kind==="DEP"?"Вылет":"Прилёт")+(fl.length?" "+fl.join(", "):"")+" · "+c3(sh.code); }
+ return {g:gOf(sh),r,k:sh.kind,l,t:timeOf(sh)||"",n};
+}
+function ghRecord(id,data){
+ try{ if(!data||!data.sheets) return false; const dm=String(data.date||"").match(/^(\d{2})\.(\d{2})\.(\d{4})$/); if(!dm) return false;
+  const key=dm[3]+dm[2]+dm[1], ent={date:data.date,p:data.sheets.map(ghProg),ts:data.dts||Date.now()};
+  const old=GH.d[key]; if(old&&JSON.stringify(old.p)===JSON.stringify(ent.p)) return false;
+  GH.d[key]=ent; ghSave(); return true; }catch(e){ return false; }
+}
+function ghSave(){ const ks=Object.keys(GH.d).sort(); while(ks.length>400) delete GH.d[ks.shift()];
+ while(!LS.set("pqc-ghist",GH)&&ks.length>30) delete GH.d[ks.shift()]; }
+for(const d of DAYS){ const data=LS.get("pqc-data-"+d.id); if(data) ghRecord(d.id,data); }
+const ghIso=k=>k.slice(0,4)+"-"+k.slice(4,6)+"-"+k.slice(6,8);
+const ghKey=iso=>String(iso||"").replace(/-/g,"");
+const ghDm=k=>k.slice(6,8)+"."+k.slice(4,6);
+const ghNext=k=>new Date(Date.UTC(+k.slice(0,4),+k.slice(4,6)-1,+k.slice(6,8)+1)).toISOString().slice(0,10).replace(/-/g,"");
+const ghMine=(p,g)=>!g||p.g===g||(g!=="NO GUIDE"&&!!p.r&&nmN(p.r)===nmN(g));
+let GHV={g:null,from:"",to:"",mode:"per"};
+function ghGuides(){ const c={}; for(const k in GH.d) for(const p of GH.d[k].p){ c[p.g]=(c[p.g]||0)+1; if(p.r&&nmN(p.r)!==nmN(p.g)){ const n=Object.keys(c).find(x=>nmN(x)===nmN(p.r))||p.r; c[n]=(c[n]||0)+1; } }
+ return Object.keys(c).sort((a,b)=>(a==="NO GUIDE")-(b==="NO GUIDE")||a.localeCompare(b)).map(n=>({n,c:c[n]})); }
+function ghRowsData(){
+ const g=GHV.g, ks=Object.keys(GH.d).sort().filter(k=>(!GHV.from||k>=ghKey(GHV.from))&&(!GHV.to||k<=ghKey(GHV.to)));
+ const days=ks.map(k=>{ const ps=GH.d[k].p.filter(p=>ghMine(p,g)).sort((a,b)=>tnum(a.t)-tnum(b.t));
+  return {k,ps,names:[...new Set(ps.map(p=>p.k==="EXC"?p.l:p.k==="DEP"?"Трансфер · вылет":"Трансфер · прилёт"))]}; });
+ if(GHV.mode==="day") return days.map(d=>({a:d.k,b:d.k,days:1,items:d.ps.map(p=>(p.t?p.t+" · ":"")+p.l+(p.n?` · ${p.n} pax`:"")+(!g?` — ${p.g==="NO GUIDE"?"без гида":p.g}`:"")+(g&&p.g!==g?" (Rep)":""))}));
+ const out=[]; for(const d of days){ const sig=d.names.join("|"), L=out[out.length-1];
+  if(L&&L.sig===sig&&ghNext(L.b)===d.k){ L.b=d.k; L.days++; continue; }
+  out.push({a:d.k,b:d.k,days:1,sig,items:d.names}); }
+ return out;
+}
+function ghTable(){ const rows=ghRowsData();
+ if(!rows.length) return `<p class="help">${Object.keys(GH.d).length?"За эти даты листов нет.":"История пока пустая: она копится с каждого загруженного PDF."}</p>`;
+ const dm=GHV.mode==="day";
+ return `<div class="ght"><table><thead><tr>${dm?"<th>Дата</th>":"<th>С</th><th>По</th>"}<th>Программы</th></tr></thead><tbody>${rows.map(r=>`<tr${r.items.length?"":' class="off"'}><td>${ghDm(r.a)}</td>${dm?"":`<td>${r.b===r.a?"—":ghDm(r.b)}</td>`}<td>${r.items.length?r.items.map(x=>`<div>${esc(x)}</div>`).join(""):"нет программ"}${r.days>1?`<small>${r.days} дн.</small>`:""}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function ghText(){ const g=GHV.g, rows=ghRowsData();
+ return `Программы · ${g?(g==="NO GUIDE"?"без гида":g):"все гиды"}${GHV.from||GHV.to?` · ${GHV.from?ghDm(ghKey(GHV.from)):"…"}–${GHV.to?ghDm(ghKey(GHV.to)):"…"}`:""}\n`+rows.map(r=>`${ghDm(r.a)}${r.b!==r.a?"–"+ghDm(r.b):""}: ${r.items.length?r.items.join("; "):"нет программ"}`).join("\n"); }
+function openGHist(){
+ const ks=Object.keys(GH.d).sort(), gs=ghGuides();
+ if(GHV.g===null){ const me=String(typeof CKS!=="undefined"&&CKS.grp&&CKS.grp.name||""); GHV.g=SET.f.guide||(gs.find(x=>me&&nmN(x.n)===nmN(me))||{}).n||""; }
+ if(GHV.g&&!gs.some(x=>x.n===GHV.g)) GHV.g="";
+ if(!GHV.from&&ks.length){ const last=ks[ks.length-1], d=new Date(Date.UTC(+last.slice(0,4),+last.slice(4,6)-1,+last.slice(6,8)-30)).toISOString().slice(0,10);
+  GHV.to=ghIso(last); GHV.from=ghKey(d)<ks[0]?ghIso(ks[0]):d; }
+ openAct("Программы гида",ks.length?`${ks.length} дн. в истории · ${ghDm(ks[0])}.${ks[0].slice(0,4)} – ${ghDm(ks[ks.length-1])}.${ks[ks.length-1].slice(0,4)}`:"история пока пустая",`<div class="actb ghb">
+  <label class="hf"><span>Гид</span><select id="ghG"><option value="">Все гиды</option>${gs.map(x=>`<option value="${esc(x.n)}"${x.n===GHV.g?" selected":""}>${x.n==="NO GUIDE"?"Без гида":esc(x.n)} · ${x.c}</option>`).join("")}</select></label>
+  <div class="ghd"><label class="hf"><span>С какого числа</span><input type="date" id="ghF" value="${esc(GHV.from)}"></label><label class="hf"><span>По какое</span><input type="date" id="ghT" value="${esc(GHV.to)}"></label></div>
+  <div class="ghm"><button type="button" class="btn" data-ghm="per" aria-pressed="${GHV.mode==="per"}">Периодами</button><button type="button" class="btn" data-ghm="day" aria-pressed="${GHV.mode==="day"}">По дням</button></div>
+  <div id="ghBox">${ghTable()}</div>
+  <button type="button" class="btn" data-ghcopy>Копировать таблицу текстом</button>
+  <p class="help">Дни попадают сюда из загруженных PDF и остаются, даже если день потом удалить. «Периодами» — подряд идущие дни с одинаковыми программами в одной строке, «По дням» — каждый день с временем, рейсами и гостями.</p></div>`);
+}
+function ghRefresh(){ const b=$("#ghBox"); if(b) b.innerHTML=ghTable(); for(const x of $$("[data-ghm]")) x.setAttribute("aria-pressed",x.dataset.ghm===GHV.mode?"true":"false"); }
+document.addEventListener("change",e=>{ const id=e.target.id; if(id==="ghG") GHV.g=e.target.value; else if(id==="ghF") GHV.from=e.target.value; else if(id==="ghT") GHV.to=e.target.value; else return; ghRefresh(); });
 function baseExport(){
  const hotels={}; for(const k in GEO) if(GEO[k]&&GEO[k].lat!=null) hotels[k]=GEO[k];
  const o={pqcBase:1,v:1,at:new Date().toISOString(),hotels,contacts:BOOK.e,tags:SET.g,nicks:SET.k,chat:WAV,tpts:TPTS};
